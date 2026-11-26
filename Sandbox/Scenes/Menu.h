@@ -39,10 +39,10 @@ public:
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::Begin("DockSpace Demo", &dockspaceOpen, window_flags);
 		ImGui::PopStyleVar();
-
+		
 		if (opt_fullscreen)
 			ImGui::PopStyleVar(2);
-
+		
 		// DockSpace
 		ImGuiIO& io = ImGui::GetIO();
 		ImGuiStyle& style = ImGui::GetStyle();
@@ -55,7 +55,7 @@ public:
 		}
 
 		style.WindowMinSize.x = minWinSizeX;
-
+		
 		if (ImGui::BeginMenuBar())
 		{
 			if (ImGui::BeginMenu("Menu"))
@@ -63,42 +63,42 @@ public:
 				
 				ImGui::EndMenu();
 			}
-
+		
 			if (ImGui::BeginMenu("Themes")) {
 				ImGuiStyle& style = ImGui::GetStyle();
-
+		
 				if (ImGui::MenuItem("Dark theme 1")) {
 					ImGuiThemes::DarkTheme1(style);
 				}
-
+		
 				if (ImGui::MenuItem("Dark theme 2")) {
 					ImGuiThemes::DarkTheme2(style);
 				}
-
+		
 				if (ImGui::MenuItem("Light theme 1")) {
 					ImGuiThemes::LightTheme1(style);
 				}
-
+		
 				if (ImGui::MenuItem("Light theme 2")) {
 					ImGuiThemes::LightTheme2(style);
 				}
-
+		
 				ImGui::EndMenu();
 			}
-
+		
 			ImGui::EndMenuBar();
-
+		
 			/*ImGui::Begin("Colors");
 			ImGuiStyle *ref = &(ImGui::GetStyle());
-
+		
 			static ImGuiTextFilter filter;
 			filter.Draw("Filter colors", ImGui::GetFontSize() * 16);
-
+		
 			static ImGuiColorEditFlags alpha_flags = 0;
 			if (ImGui::RadioButton("Opaque", alpha_flags == ImGuiColorEditFlags_None)) { alpha_flags = ImGuiColorEditFlags_None; } ImGui::SameLine();
 			if (ImGui::RadioButton("Alpha", alpha_flags == ImGuiColorEditFlags_AlphaPreview)) { alpha_flags = ImGuiColorEditFlags_AlphaPreview; } ImGui::SameLine();
 			if (ImGui::RadioButton("Both", alpha_flags == ImGuiColorEditFlags_AlphaPreviewHalf)) { alpha_flags = ImGuiColorEditFlags_AlphaPreviewHalf; } ImGui::SameLine();
-
+		
 			for (int i = 0; i < ImGuiCol_COUNT; i++)
 			{
 				const char* name = ImGui::GetStyleColorName(i);

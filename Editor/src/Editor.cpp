@@ -22,8 +22,8 @@ public:
 		//Edge3D::SceneManager::push(new T_P(window,"Terrain And Physics"));
 		//Edge3D::SceneManager::push(new PBRScene(window, "PBR"));
 		//Edge3D::SceneManager::push(new PhysicsEngine(window, "Physic Engine"));
-		//Edge3D::SceneManager::push(new TerrainGeneration(window, "Terrain Generation"));
-		Edge3D::SceneManager::push(new PhysicsSimulation2D(window, "Physics Simulation"));
+		Edge3D::SceneManager::push(new TerrainGeneration(window, "Terrain Generation"));
+		//Edge3D::SceneManager::push(new PhysicsSimulation2D(window, "Physics Simulation"));
 
 		glfwSwapInterval(1);
 

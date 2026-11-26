@@ -14,7 +14,6 @@ void main() {
 
 
 
-
 #fragment shader
 #version 430 core
 

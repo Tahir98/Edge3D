@@ -16,8 +16,7 @@ namespace Edge3D {
 		static std::vector<std::pair<int, bool>> mouse;
 
 		static Vec2  mousPos;
-
-		
+	
 	public:
 		static void init();
 

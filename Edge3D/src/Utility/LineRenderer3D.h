@@ -26,7 +26,7 @@ namespace Edge3D {
 		std::vector<Vec3> vertices;
 		std::vector<uint32_t> indices;
 
-		bool isStarted = false;
+		bool start = false;
 
 	public:
 		LineRenderer3D() {
@@ -66,48 +66,15 @@ namespace Edge3D {
 		}
 
 		void begin() {
+			if(start) {
+				ENG_LOG_ERROR("Line Renderer has alrady begun");
+				return;
+			}
+
 			vertices.clear();
 			indices.clear();
 
-		}
-
-		void line(const Vec3 p1, const Vec3 p2) {
-			vertices.push_back(p1);
-			vertices.push_back(color);
-
-			vertices.push_back(p2);
-			vertices.push_back(color);
-
-			if (vertices.size() > VB_SIZE) {
-				vertices.clear();
-				indices.clear();
-			}
-		}
-
-		void line(const Vec3 p1, const Vec3 p2, const Vec3 color) {
-			vertices.push_back(p1);
-			vertices.push_back(color);
-
-			vertices.push_back(p2);
-			vertices.push_back(color);
-
-			if (vertices.size() > VB_SIZE) {
-				vertices.clear();
-				indices.clear();
-			}
-		}
-
-		void line(const Vec3 p1, const Vec3 color1, const Vec3 p2, const Vec3 color2) {
-			vertices.push_back(p1);
-			vertices.push_back(color1);
-
-			vertices.push_back(p2);
-			vertices.push_back(color2);
-
-			if (vertices.size() > VB_SIZE) {
-				vertices.clear();
-				indices.clear();
-			}
+			start = true;
 		}
 
 		void end(PerspectiveCamera& camera) {
@@ -125,6 +92,56 @@ namespace Edge3D {
 			glLineWidth(lineWidth);
 
 			glDrawElements(GL_LINES, indices.size(), GL_UNSIGNED_INT, 0);
+
+			start = false;
+		}
+
+		void line(const Vec3 p1, const Vec3 p2) {
+			vertices.push_back(p1);
+			vertices.push_back(color);
+
+			vertices.push_back(p2);
+			vertices.push_back(color);
+
+			indices.push_back(vertices.size() / 2 - 2);
+			indices.push_back(vertices.size() / 2 - 1);
+
+			if (vertices.size() > VB_SIZE) {
+				vertices.clear();
+				indices.clear();
+			}
+		}
+
+		void line(const Vec3 p1, const Vec3 p2, const Vec3 color) {
+			vertices.push_back(p1);
+			vertices.push_back(color);
+
+			vertices.push_back(p2);
+			vertices.push_back(color);
+
+			indices.push_back(vertices.size() / 2 - 2);
+			indices.push_back(vertices.size() / 2 - 1);
+
+			if (vertices.size() > VB_SIZE) {
+				vertices.clear();
+				indices.clear();
+			}
+		}
+
+		void line(const Vec3 p1, const Vec3 color1, const Vec3 p2, const Vec3 color2) {
+			vertices.push_back(p1);
+			vertices.push_back(color1);
+
+			vertices.push_back(p2);
+			vertices.push_back(color2);
+
+			indices.push_back(vertices.size() / 2 - 2);
+			indices.push_back(vertices.size() / 2 - 1);
+
+			if (vertices.size() > VB_SIZE) {
+				vertices.clear();
+				indices.clear();
+			}
 		}
 
 		void setColor(const Vec3 color) {

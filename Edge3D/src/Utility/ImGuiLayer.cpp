@@ -64,7 +64,7 @@ void ImGuiLayer::init(GLFWwindow* window, bool isImGuiFullscreen) {
 
 
         ImGuiThemes::DarkTheme1(style);
-        float fontSize = 18.0f;// *2.0f;
+        float fontSize = 16.0f;// *2.0f;
         io.Fonts->AddFontFromFileTTF("Fonts/arial.ttf", fontSize);
         io.FontDefault = io.Fonts->AddFontFromFileTTF("Fonts/arial.ttf", fontSize);
     }

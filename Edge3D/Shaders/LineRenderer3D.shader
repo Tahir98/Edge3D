@@ -12,7 +12,7 @@ void main() {
 	color = vColor;
 
 	gl_Position = vec4(vPos, 1.0f) * view * projection;
-	gl_Postion.z -= 0.0001f;
+	gl_Position.z -= 0.0001f;
 }
 
 #fragment shader

@@ -6,14 +6,15 @@
 //#include "Scenes/TerrainGenerator.h"
 //#include "Scenes/DemoScene.h"
 //#include "Scenes/DemoScene2.h"
-//#include "Scenes/LightDemo.h"
-//#include "Scenes/MeshTest.h"
-//#include "Scenes/MeshTest2.h"
-//#include "Scenes/ConvexPolygon.h"
-//#include "Scenes/CubeDemo.h"
-//#include "Scenes/BlackHole.h"
-//#include "Scenes/PhysicsDemoSAS.h"
-//#include "Scenes/CollisionTest.h"
+#include "Scenes/LightDemo.h"
+#include "Scenes/MeshTest.h"
+#include "Scenes/MeshTest2.h"
+#include "Scenes/ConvexPolygon.h"
+#include "Scenes/CubeDemo.h"
+#include "Scenes/BlackHole.h"
+#include "Scenes/PhysicsDemoSAS.h"
+#include "Scenes/PhysicsDemoSAS2.h"
+#include "Scenes/CollisionTest.h"
 #include "Scenes/PressureSoftBodyModel.h"
 #include "Scenes/Menu.h"
 
@@ -41,8 +42,9 @@ public:
 		//Edge3D::SceneManager::push(new CubeDemo(window,"Cube Demo"));
 		//Edge3D::SceneManager::push(new BlackHole(window ,"Black Hole"));
 		//Edge3D::SceneManager::push(new PhysicsDemo(window, "Physics Demo"));
+		Edge3D::SceneManager::push(new PhysicsDemo2(window, "Physics Demo"));
 		//Edge3D::SceneManager::push(new CollisionTest(window, "Collision Test"));
-		Edge3D::SceneManager::push(new SoftBody(window, "Soft Body"));
+		//Edge3D::SceneManager::push(new SoftBody(window, "Soft Body"));
 
 		while(window.isRunning()){
 			window.update();

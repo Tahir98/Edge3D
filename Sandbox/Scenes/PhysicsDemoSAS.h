@@ -4,6 +4,8 @@
 #include<vector>
 #include <chrono>
 #include <thread>
+#include <algorithm>
+#include <execution>
 
 #define AREA_COUNT 225
 
@@ -44,8 +46,8 @@ private:
 
 	Vec2 now, prev;
 	bool isClicked = false;
-	float sensivity = 0.045f;
-	float cameraSpeed = 10.0f;
+	float sensivity = 0.065f;
+	float cameraSpeed = 20.0f;
 
 	Edge3D::SphereMesh mesh;
 	Edge3D::VertexArray va;
@@ -94,10 +96,13 @@ private:
 	bool isAltPressed = false;
 	bool stop = false;
 
-	std::thread* updatethread1 = nullptr;
+	std::thread* physicsThread1 = nullptr;
 	float updateTime1 = 0;
-	std::thread* updatethread2 = nullptr;
-	float updateTime2 = 0;
+	std::thread* physicsThread2 = nullptr;
+	float partitioningTime = 0;
+	float resolvingTime = 0;
+
+	float voxelSize = 4;
 
 public:
 	PhysicsDemo(Edge3D::Window& window, std::string name) : window(window), Scene(name), skybox("assets/rooitou_park.jpg"), camera(70, 9.0f / 16.0f, 0.1f, 500) {
@@ -165,7 +170,7 @@ public:
 
 		pShader = new Edge3D::Shader("Shaders/plane.shader");
 
-		instanceVB = new Edge3D::VertexBuffer(nullptr, 100000 * sizeof(GLBall), GL_DYNAMIC_DRAW);
+		instanceVB = new Edge3D::VertexBuffer(nullptr, 500000 * sizeof(GLBall), GL_DYNAMIC_DRAW);
 
 		camera.setPosition(0, 1, 0);
 
@@ -321,15 +326,15 @@ public:
 	void onDestroy() {
 		APP_LOG_INFO("Scene onDestroy function called, id: {0}", id);
 
-		if (updatethread1 != nullptr) {
+		if (physicsThread1 != nullptr) {
 			stop = true;
-			updatethread1->join();
-			delete updatethread1;
-			updatethread1 = nullptr;
+			physicsThread1->join();
+			delete physicsThread1;
+			physicsThread1 = nullptr;
 
-			updatethread2->join();
-			delete updatethread2;
-			updatethread2 = nullptr;
+			physicsThread2->join();
+			delete physicsThread2;
+			physicsThread2 = nullptr;
 
 			stop = false;
 		}
@@ -351,12 +356,15 @@ public:
 
 		ImGui::Separator();
 		ImGui::Text("Physics Threads");
-		ImGui::Text("Physics thread1: %.2fms",updateTime1 * 1000.0f);
-		ImGui::Text("Physics thread2: %.2fms", updateTime2 * 1000.0f);
+		ImGui::Text("Physics thread1: %.2fms", updateTime1 * 1000.0f);
+		ImGui::Text("Physics thread2: partitioning: %.2fms", partitioningTime * 1000.0f);
+		ImGui::Text("Physics thread2: resolving: %.2fms", resolvingTime * 1000.0f);
+		ImGui::Text("Physics total: %.2f", (partitioningTime + resolvingTime) * 1000.0f);
+
 
 		ImGui::Separator();
 		ImGui::NewLine();
-		ImGui::Text("number of balls: %d", balls.size());
+		ImGui::Text("Number of Balls: %d", balls.size());
 
 		ImGui::Separator();
 		ImGui::Text("Light Properties");
@@ -373,18 +381,19 @@ public:
 
 		ImGui::Separator();
 		ImGui::Text("Area Size");
-		ImGui::SliderFloat("Width", &width, 2, 50);
+		ImGui::SliderFloat("Width", &width, 2, 150);
 		ImGui::SliderFloat("Height", &height, 10, 300);
+		ImGui::SliderFloat("Voxel Size", &voxelSize, 2, 50);
 
 		ImGui::Separator();
-		ImGui::Text("Energy Conservation");
+		ImGui::Text("Conservation of Energy");
 		ImGui::SliderFloat("Ground", &EC_Ground, 0, 2);
 		ImGui::SliderFloat("Wall", &EC_Wall, 0, 2);
 		ImGui::DragFloat("Balls", &EC_Ball, 0.001f, 0, 1.1f);
 
 		ImGui::Separator();
 		ImGui::Text("Number of ball will be added");
-		ImGui::SliderInt("Count", &count, 2, 2000);
+		ImGui::SliderInt("Count", &count, 2, 20000);
 		ImGui::Checkbox("Random Color", &randomColor);
 		if (!randomColor) {
 			ImGui::ColorEdit3("Ball Color", (float*)&ballColor);
@@ -392,7 +401,7 @@ public:
 
 		ImGui::Separator();
 		ImGui::SliderFloat("Gravity", &gravity, -100, -0);
-		ImGui::SliderFloat("Fire Speed", &speed, 2, 400);
+		ImGui::SliderFloat("Fire Speed", &speed, 2, 4000);
 
 		ImGui::Separator();
 		ImGui::ColorEdit3("Plane Color", (float*)&planeColor);
@@ -405,8 +414,8 @@ public:
 		ImGui::Text("C: Delete balls");
 		ImGui::Text("Q,E: Rotate balls");
 		ImGui::Text("T: Fire a ball");
+		ImGui::Text("Left Alt: Stop/Continue simulation");
 		ImGui::End();
-
 
 		if (handler.getMouseButtonState(GLFW_MOUSE_BUTTON_2) && !isClicked) {
 			prev = now = handler.getMousePos();
@@ -453,15 +462,15 @@ public:
 
 		if (handler.getKeyState(GLFW_KEY_F) && waitingDuration >= 0.5f) {
 
-			if (updatethread1 != nullptr && updatethread2 != nullptr) {
+			if (physicsThread1 != nullptr && physicsThread2 != nullptr) {
 				stop = true;
-				updatethread1->join();
-				delete updatethread1;
-				updatethread1 = nullptr;
+				physicsThread1->join();
+				delete physicsThread1;
+				physicsThread1 = nullptr;
 
-				updatethread2->join();
-				delete updatethread2;
-				updatethread2 = nullptr;
+				physicsThread2->join();
+				delete physicsThread2;
+				physicsThread2 = nullptr;
 
 				stop = false;
 			}
@@ -472,9 +481,9 @@ public:
 			for (unsigned int i = 0; i < count; i++) {
 				Ball ball;
 				ball.pos = {
-					1.0f * mt.nextFloat() * width - width,
-					width + mt.nextFloat() * 6.0f - 3.0f,
-					1.0f * mt.nextFloat() * width - width
+					2.0f * mt.nextFloat() * width - width,
+					mt.nextFloat() * height,
+					2.0f * mt.nextFloat() * width - width
 				};
 
 				if (randomColor) {
@@ -514,20 +523,20 @@ public:
 			}
 			waitingDuration = 0;
 
-			updatethread1 = new std::thread(updateBalls1,&balls,&width,&height,&EC_Ground,&EC_Wall,&gravity,&stop,&updateTime1);
-			updatethread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &updateTime2);
+			physicsThread1 = new std::thread(updateBalls1, &balls, &width, &height, &EC_Ground, &EC_Wall, &gravity, &stop, &updateTime1);
+			physicsThread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &partitioningTime, &resolvingTime, &voxelSize);
 		}
 
 		if (handler.getKeyState(GLFW_KEY_C)) {
-			if (updatethread1 != nullptr) {
+			if (physicsThread1 != nullptr) {
 				stop = true;
-				updatethread1->join();
-				delete updatethread1;
-				updatethread1 = nullptr;
+				physicsThread1->join();
+				delete physicsThread1;
+				physicsThread1 = nullptr;
 
-				updatethread2->join();
-				delete updatethread2;
-				updatethread2 = nullptr;
+				physicsThread2->join();
+				delete physicsThread2;
+				physicsThread2 = nullptr;
 
 				stop = false;
 			}
@@ -537,15 +546,15 @@ public:
 		}
 
 		if (handler.getKeyState(GLFW_KEY_T) && !isTPressed) {
-			if (updatethread1 != nullptr) {
+			if (physicsThread1 != nullptr) {
 				stop = true;
-				updatethread1->join();
-				delete updatethread1;
-				updatethread1 = nullptr;
+				physicsThread1->join();
+				delete physicsThread1;
+				physicsThread1 = nullptr;
 
-				updatethread2->join();
-				delete updatethread2;
-				updatethread2 = nullptr;
+				physicsThread2->join();
+				delete physicsThread2;
+				physicsThread2 = nullptr;
 
 				stop = false;
 			}
@@ -586,8 +595,8 @@ public:
 			glBalls.push_back({});
 			glBalls[glBalls.size() - 1].materrial = material;
 
-			updatethread1 = new std::thread(updateBalls1, &balls, &width, &height, &EC_Ground, &EC_Wall, &gravity, &stop, &updateTime1);
-			updatethread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &updateTime2);
+			physicsThread1 = new std::thread(updateBalls1, &balls, &width, &height, &EC_Ground, &EC_Wall, &gravity, &stop, &updateTime1);
+			physicsThread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &partitioningTime, &resolvingTime, &voxelSize);
 		}
 		else if (!handler.getKeyState(GLFW_KEY_T)) {
 			isTPressed = false;
@@ -616,33 +625,33 @@ public:
 			}
 		}
 
-		if (handler.getKeyState(GLFW_KEY_LEFT_ALT) && !isAltPressed) {
+		if (handler.getKeyState(GLFW_KEY_LEFT_ALT) && !isAltPressed && glBalls.size() > 0) {
 			isAltPressed = true;
 			if (stop == false) {
 				stop = true;
-				updatethread1->join();
-				delete updatethread1;
-				updatethread1 = nullptr;
+				physicsThread1->join();
+				delete physicsThread1;
+				physicsThread1 = nullptr;
 
-				updatethread2->join();
-				delete updatethread2;
-				updatethread2 = nullptr;
+				physicsThread2->join();
+				delete physicsThread2;
+				physicsThread2 = nullptr;
 			}
 			else {
 				stop = false;
-				updatethread1 = new std::thread(updateBalls1, &balls, &width, &height, &EC_Ground, &EC_Wall, &gravity, &stop, &updateTime1);
-				updatethread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &updateTime2);
+				physicsThread1 = new std::thread(updateBalls1, &balls, &width, &height, &EC_Ground, &EC_Wall, &gravity, &stop, &updateTime1);
+				physicsThread2 = new std::thread(updateBalls2, &balls, &width, &height, &EC_Ball, &stop, &partitioningTime, &resolvingTime, &voxelSize);
 			}
-			
+
 		}
-		else if (!handler.getKeyState(GLFW_KEY_LEFT_ALT) && isAltPressed) {
+		else if (!handler.getKeyState(GLFW_KEY_LEFT_ALT) && isAltPressed && glBalls.size() > 0) {
 			isAltPressed = false;
 		}
 	}
 
 
 	static void updateBalls2(std::vector<Ball>* balls, float* width, float* height,
-		float* EC_Ball, bool* stop, float* updatetime2) {
+		float* EC_Ball, bool* stop, float* partitioningTime, float* resolvingTime, float* voxelSize) {
 		double delta = 0;
 
 		std::vector<Area> areas;
@@ -665,7 +674,9 @@ public:
 			//	}
 			//}
 
-			float s = (*width * 2.0f) / 4.0f;
+			//float voxel_size = 6.0f;
+
+			float s = (*width * 2.0f) / (*voxelSize);
 			int size = (int)s + 1;
 			if (s - (int)s == 0.0f)
 				size = (int)s;
@@ -674,16 +685,17 @@ public:
 
 			for (Area& area : areas) {
 				area.items.clear();
-				area.items.shrink_to_fit();
+				//area.items.shrink_to_fit();
 			}
+
 			areas.clear();
-			areas.shrink_to_fit();
+			//areas.shrink_to_fit();
 
 			for (uint32_t i = 0; i < size; i++) {
 				for (uint32_t j = 0; j < size; j++) {
 					Area area;
-					area.rect.min = { -*width + (float)i * 4.0f, 0, -*width + (float)j * 4.0f };
-					area.rect.max = { -*width + (float)(i + 1) * 4.0f, *height, -*width + (float)(j + 1) * 4.0f };
+					area.rect.min = { -*width + (float)i * (*voxelSize), 0, -*width + (float)j * (*voxelSize) };
+					area.rect.max = { -*width + (float)(i + 1) * (*voxelSize), *height, -*width + (float)(j + 1) * (*voxelSize) };
 					areas.push_back(area);
 				}
 			}
@@ -694,43 +706,42 @@ public:
 				rect.max = { (*balls)[i].pos + Vec3{(*balls)[i].radius,(*balls)[i].radius,(*balls)[i].radius} };
 
 				int i1, j1;
-				i1 = (int)((*width + rect.min.x) / 4.0f);
-				j1 = (int)((*width + rect.min.z) / 4.0f);
+				i1 = (int)((*width + (*balls)[i].pos.x) / (*voxelSize));
+				j1 = (int)((*width + (*balls)[i].pos.z) / (*voxelSize));
 
-				int i2, j2;
-				i2 = (int)((*width + rect.max.x) / 4.0f);
-				j2 = (int)((*width + rect.max.z) / 4.0f);
-				
-				if(i1 >= 0 && j1 >= 0 && i1 < size && j1 < size)
-					areas[i1 * size + j1].items.push_back(i);
-				
-				if(i1 != i2 && j1 == j2 && i2 >= 0 && j1 >= 0 && i2 < size && j1 < size)
-					areas[i2 * size + j1].items.push_back(i);
+				int index = i1 * size + j1;
 
-				if (i1 == i2 && j1 != j2 && i1 >= 0 && i1 < size && j2 >= 0 && j2 < size)
-					areas[i1 * size + j2].items.push_back(i);
-
-				if (i1 != i2 && j1 != j2 && i2 >= 0 && j2 >= 0 && i2 < size && j2 < size)
-					areas[i2 * size + j2].items.push_back(i);
+				if(index > 0 && index < areas.size())
+					areas[index].items.push_back(i);
 			}
 
-			for (uint32_t k = 0; k < areas.size(); k++) {
+			auto clock2 = std::chrono::high_resolution_clock::now();
 
-				for (uint32_t i = 0; i < areas[k].items.size(); i++) {
-					Ball& ball = (*balls)[areas[k].items[i]];
+			auto duration = std::chrono::duration_cast<std::chrono::microseconds> (clock2 - clock1).count();
 
-					for (uint32_t j = i + 1; j < areas[k].items.size(); j++) {
+			delta = duration / 1000000.0;
+			*partitioningTime = (float)delta;
+		
+			clock1 = clock2;
 
-						Ball& ball2 = (*balls)[areas[k].items[j]];
+			std::for_each(std::execution::par, areas.begin(), areas.end(), [balls, EC_Ball](Area& area) {
+				for (uint32_t i = 0; i < area.items.size(); i++) {
+					Ball& ball = (*balls)[area.items[i]];
+
+					for (uint32_t j = i + 1; j < area.items.size(); j++) {
+
+						Ball& ball2 = (*balls)[area.items[j]];
 
 						float lenSq = (ball.pos - ball2.pos).lengthSquare();
 
 						if (lenSq < (ball.radius + ball2.radius) * (ball.radius + ball2.radius)) {
 
-							float length = (ball.pos - ball2.pos).length();
+							//float length = (ball.pos - ball2.pos).length();
+							float length = sqrtf(lenSq);
 							float diff = ball.radius + ball2.radius - length;
 
-							Vec3 direction = Math::normalize(ball2.pos - ball.pos);
+							//Vec3 direction = Math::normalize(ball2.pos - ball.pos);
+							Vec3 direction = (ball2.pos - ball.pos) / length;
 
 							ball.pos = ball.pos - direction * diff * 0.51f;
 							ball2.pos = ball2.pos + direction * diff * 0.51f;
@@ -742,14 +753,15 @@ public:
 						}
 					}
 				}
-			}
 
-			auto clock2 = std::chrono::high_resolution_clock::now();
+				});
 
-			auto duration = std::chrono::duration_cast<std::chrono::microseconds> (clock2 - clock1).count();
+			clock2 = std::chrono::high_resolution_clock::now();
+
+			duration = std::chrono::duration_cast<std::chrono::microseconds> (clock2 - clock1).count();
 
 			delta = duration / 1000000.0;
-			*updatetime2 = (float)delta;
+			*resolvingTime = (float)delta;
 		}
 	}
 
@@ -763,6 +775,12 @@ public:
 		return (b.min.x >= a.min.x && a.max.x >= b.max.x) &&
 			(b.min.y >= a.min.y && a.max.y >= b.max.y) &&
 			(b.min.z >= a.min.z && a.max.z >= b.max.z);
+	}
+
+	static inline bool point_inside_rect(const Vec3& pos, const Rect& rect) {
+		return ((pos.x >= rect.min.x && pos.x <= rect.max.x)
+			&& (pos.y >= rect.min.y && pos.y <= rect.max.y)
+			&& (pos.z >= rect.min.z && pos.z <= rect.max.z));
 	}
 
 	static void updateBalls1(std::vector<Ball>* balls, float* width, float* height,
@@ -781,9 +799,11 @@ public:
 					ball.velocity.y += *gravity * delta;
 				}
 
-				ball.pos.x += ball.velocity.x * delta;
-				ball.pos.y += ball.velocity.y * delta;
-				ball.pos.z += ball.velocity.z * delta;
+				//ball.pos.x += ball.velocity.x * delta;
+				//ball.pos.y += ball.velocity.y * delta;
+				//ball.pos.z += ball.velocity.z * delta;
+
+				ball.pos = ball.pos + ball.velocity * delta;
 
 				if (ball.pos.y - ball.radius <= 0) {
 					if (ball.velocity.y < 0.1f) {
@@ -854,11 +874,11 @@ public:
 		}
 	}
 };
-
-
-
 /*
-double delta = 0;
+float* EC_Ball, bool* stop, float* partitioningTime, float* resolvingTime, float* voxelSize) {
+		double delta = 0;
+
+		std::vector<Area> areas;
 
 		while (!(*stop)) {
 
@@ -878,62 +898,76 @@ double delta = 0;
 			//	}
 			//}
 
-			float s = *width / 4.0f;
+			//float voxel_size = 6.0f;
+
+			float s = (*width * 2.0f) / (*voxelSize);
 			int size = (int)s + 1;
 			if (s - (int)s == 0.0f)
 				size = (int)s;
 
+			//APP_LOG_WARN("Size: {0}", size);
 
-			for (auto& i : *areas)
-				i.items.clear();
+			for (Area& area : areas) {
+				area.items.clear();
+				area.items.shrink_to_fit();
+			}
+
+			areas.clear();
+			areas.shrink_to_fit();
+
+			for (uint32_t i = 0; i < size; i++) {
+				for (uint32_t j = 0; j < size; j++) {
+					Area area;
+					area.rect.min = { -*width + (float)i * (*voxelSize), 0, -*width + (float)j * (*voxelSize) };
+					area.rect.max = { -*width + (float)(i + 1) * (*voxelSize), *height, -*width + (float)(j + 1) * (*voxelSize) };
+					areas.push_back(area);
+				}
+			}
 
 			for (uint32_t i = 0; i < (*balls).size(); i++) {
 				Rect rect;
 				rect.min = { (*balls)[i].pos - Vec3{(*balls)[i].radius,(*balls)[i].radius,(*balls)[i].radius} };
 				rect.max = { (*balls)[i].pos + Vec3{(*balls)[i].radius,(*balls)[i].radius,(*balls)[i].radius} };
 
-				for (uint32_t j = 0; j < (*areas).size(); j++) {
-					if (fully_collide((*areas)[j].rect, rect)) {
-						(*areas)[j].items.push_back(i);
-						break;
-					}
+				int i1, j1;
+				i1 = (int)((*width + rect.min.x) / (*voxelSize));
+				j1 = (int)((*width + rect.min.z) / (*voxelSize));
 
-					if (collide(rect, (*areas)[j].rect)) {
-						(*areas)[j].items.push_back(i);
-					}
+				if (i1 < 0) i1 = 0; //Index checking
+				else if (i1 >= size) i1 = size - 1;
+
+				if (j1 < 0) j1 = 0;
+				else if (j1 >= size) j1 = size - 1;
+
+				int i2, j2;
+				i2 = (int)((*width + rect.max.x) / (*voxelSize));
+				j2 = (int)((*width + rect.max.z) / (*voxelSize));
+
+
+				if (i2 < 0) i2 = 0; //Index checking
+				else if (i2 >= size) i2 = size - 1;
+
+				if (j2 < 0) j2 = 0;
+				else if (j2 >= size) j2 = size - 1;
+
+
+				if (i1 == i2 && j1 == j2) { //Case 1
+					areas[i1 * size + j1].items.push_back(i);
 				}
-			}
+				else if (i1 != i2 && j1 == j2) { //Case 2
+					areas[i1 * size + j1].items.push_back(i);
+					areas[i2 * size + j1].items.push_back(i);
+				}
+				else if (i1 == i2 && j1 != j2) { //Case 3
+					areas[i1 * size + j1].items.push_back(i);
+					areas[i1 * size + j2].items.push_back(i);
+				}
+				else if (i1 != i2 && j1 != j2) { //Case 4
+					areas[i1 * size + j1].items.push_back(i);
+					areas[i1 * size + j2].items.push_back(i);
 
-
-
-			for (uint32_t k = 0; k < areas->size(); k++) {
-
-				for (uint32_t i = 0; i < (*areas)[k].items.size(); i++) {
-					Ball& ball = (*balls)[(*areas)[k].items[i]];
-
-					for (uint32_t j = i + 1; j < (*areas)[k].items.size(); j++) {
-
-						Ball& ball2 = (*balls)[(*areas)[k].items[j]];
-
-						float lenSq = (ball.pos - ball2.pos).lengthSquare();
-
-						if (lenSq < (ball.radius + ball2.radius) * (ball.radius + ball2.radius)) {
-
-							float length = (ball.pos - ball2.pos).length();
-							float diff = ball.radius + ball2.radius - length;
-
-							Vec3 direction = Math::normalize(ball2.pos - ball.pos);
-
-							ball.pos = ball.pos - direction * diff * 0.51f;
-							ball2.pos = ball2.pos + direction * diff * 0.51f;
-
-							Ball temp = ball;
-
-							ball.velocity = (ball.velocity - (Math::dotProduct(ball.velocity - ball2.velocity, ball.pos - ball2.pos) / (ball.pos - ball2.pos).lengthSquare()) * (ball.pos - ball2.pos)) * *EC_Ball;
-
-							ball2.velocity = (ball2.velocity - (Math::dotProduct(ball2.velocity - temp.velocity, ball2.pos - temp.pos) / (ball2.pos - temp.pos).lengthSquare()) * (ball2.pos - temp.pos)) * *EC_Ball;
-						}
-					}
+					areas[i2 * size + j1].items.push_back(i);
+					areas[i2 * size + j2].items.push_back(i);
 				}
 			}
 
@@ -942,6 +976,47 @@ double delta = 0;
 			auto duration = std::chrono::duration_cast<std::chrono::microseconds> (clock2 - clock1).count();
 
 			delta = duration / 1000000.0;
-			*updatetime2 = (float)delta;
+			*partitioningTime = (float)delta;
+
+			clock1 = clock2;
+
+			std::for_each(std::execution::par, areas.begin(), areas.end(), [balls, EC_Ball](Area& area) {
+				for (uint32_t i = 0; i < area.items.size(); i++) {
+					Ball& ball = (*balls)[area.items[i]];
+
+					for (uint32_t j = i + 1; j < area.items.size(); j++) {
+
+						Ball& ball2 = (*balls)[area.items[j]];
+
+						float lenSq = (ball.pos - ball2.pos).lengthSquare();
+
+						if (lenSq < (ball.radius + ball2.radius) * (ball.radius + ball2.radius)) {
+
+							//float length = (ball.pos - ball2.pos).length();
+							float length = sqrtf(lenSq);
+							float diff = ball.radius + ball2.radius - length;
+
+							//Vec3 direction = Math::normalize(ball2.pos - ball.pos);
+							Vec3 direction = (ball2.pos - ball.pos) / length;
+
+							ball.pos = ball.pos - direction * diff * 0.51f;
+							ball2.pos = ball2.pos + direction * diff * 0.51f;
+
+							Ball temp = ball;
+
+							ball.velocity = (ball.velocity - (Math::dotProduct(ball.velocity - ball2.velocity, ball.pos - ball2.pos) / (ball.pos - ball2.pos).lengthSquare()) * (ball.pos - ball2.pos)) * *EC_Ball;
+							ball2.velocity = (ball2.velocity - (Math::dotProduct(ball2.velocity - temp.velocity, ball2.pos - temp.pos) / (ball2.pos - temp.pos).lengthSquare()) * (ball2.pos - temp.pos)) * *EC_Ball;
+						}
+					}
+				}
+
+				});
+
+			clock2 = std::chrono::high_resolution_clock::now();
+
+			duration = std::chrono::duration_cast<std::chrono::microseconds> (clock2 - clock1).count();
+
+			delta = duration / 1000000.0;
+			*resolvingTime = (float)delta;
 		}
 */

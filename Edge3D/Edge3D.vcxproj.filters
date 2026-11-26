@@ -142,6 +142,9 @@
     <ClInclude Include="src\Utility\ImGuiThemes.h">
       <Filter>src\Utility</Filter>
     </ClInclude>
+    <ClInclude Include="src\Utility\LineRenderer3D.h">
+      <Filter>src\Utility</Filter>
+    </ClInclude>
     <ClInclude Include="src\Utility\OrthographicCamera.h">
       <Filter>src\Utility</Filter>
     </ClInclude>
@@ -184,7 +187,6 @@
     <ClInclude Include="vendor\ImGui\imstb_truetype.h">
       <Filter>vendor\ImGui</Filter>
     </ClInclude>
-    <ClInclude Include="src\Utility\LineRenderer3D.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\Application.cpp">
@@ -268,8 +270,5 @@
     <ClCompile Include="vendor\stb_image.c">
       <Filter>vendor</Filter>
     </ClCompile>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Shaders\LineRenderer3D.shader" />
   </ItemGroup>
 </Project>

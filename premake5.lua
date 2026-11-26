@@ -145,6 +145,5 @@ project "Editor"
             --"{COPY} %{wks.location}/Dependencies/PhysX/PhysXGpu_64.dll %{cfg.targetdir}",
             --"{COPY} %{wks.location}/Dependencies/PhysX/glut32.dll %{cfg.targetdir}"
           }
-  
 
           

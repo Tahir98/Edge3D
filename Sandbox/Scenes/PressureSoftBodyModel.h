@@ -2,7 +2,7 @@
 
 #include "Edge3D.h"
 #include <unordered_map>
-
+#include <cmath>
 
 
 class SoftBody : public Edge3D::Scene {
@@ -55,10 +55,17 @@ private:
 	std::vector<uint32_t> indices;
 	std::vector<uint32_t> wire_indices;
 
-	float length = 10;
+	Vec3 pos = {0,1,0};
+	uint32_t discCount = 10;
 	float radius = 0.5f;
-	uint32_t segment = 16;
+	uint32_t segment = 24;
 	float distance = 1;
+
+	float gravity = 0;
+
+	float stiffness = 5;
+	float damper = 10;
+	float pressure = 1;
 
 	Edge3D::VertexArray va;
 	Edge3D::VertexBuffer* vb = nullptr;
@@ -74,6 +81,25 @@ private:
 	Edge3D::VertexBuffer* plane_vb = nullptr;
 	Edge3D::IndexBuffer* plane_ib = nullptr;
 	Edge3D::Shader* plane_shader = nullptr;
+
+	Edge3D::LineRenderer3D lineRenderer;
+
+	struct Point {
+		Vec3 position;
+		Vec3 velocity;
+		Vec3 force;
+
+		float mass;
+	};
+
+	struct Spring {
+		uint32_t i, j; 
+		float length;
+		Vec3 normal;
+	};
+
+	std::vector<Point> points;
+	std::vector<Spring> springs;
 
 public:
 	SoftBody(Edge3D::Window& window, std::string name) : window(window), Scene(name), skybox("assets/rooitou_park.jpg"), camera(70,9.0f/16.0f,0.1f,500.0f) {
@@ -113,20 +139,9 @@ public:
 		plane_va.addVertexAttribute(plane_vb, 3, GL_FLOAT, false);
 		plane_va.addVertexAttribute(plane_vb, 3, GL_FLOAT, false);
 
-
-		//Soft body object mesh
-		float startPoint = -length / 2.0f;
-		for (int i = 0; i < length / distance; i++) {
-			for (int j = 0; j < segment; j++) {
-				float radian = 2.0f * PI * j / (float)segment;
-				Vec3 normal = { cosf(radian) ,sinf(radian),0};
-				Vec3 position = { normal.x * radius,normal.y * radius + radius + 0.1f, startPoint + distance * i };
-
-				vertices.push_back({ position , normal });
-			}
-		}
-
-		for (int i = 0; i < length / distance - 1; i++) {
+		reloadModel();
+		
+		for (int i = 0; i < discCount - 1; i++) {
 			for (int j = 0; j < segment; j++) {
 				indices.push_back(i * segment + j);
 				indices.push_back((i + 1) * segment + (j + 1) % segment);
@@ -138,7 +153,7 @@ public:
 			}
 		}
 
-		for (int i = 0; i < length / distance - 1; i++) {
+		for (int i = 0; i < discCount - 1; i++) {
 			for (int j = 0; j < segment; j++) {
 				wire_indices.push_back(i * segment + j);
 				wire_indices.push_back(i * segment + (j + 1) % segment);
@@ -194,6 +209,7 @@ public:
 		inputControl(delta);
 		drawSettingPanel(delta);
 
+		calculateAndApplyForces(delta);
 		calculateNormals();
 		vb->subData(0, sizeof(Vertex) * vertices.size(), (float*)vertices.data());
 
@@ -211,8 +227,12 @@ public:
 
 		drawSoftBodyObject();
 
+		VisualizeSprings();
+
 		fb->unbind();
 
+
+		//Drawing framebuffer to the imgui panel as an image
 		ImGui::Begin("Demo");
 		
 		ImVec2 PanelSize = ImGui::GetContentRegionAvail();
@@ -298,6 +318,16 @@ public:
 		}
 	}
 
+	void VisualizeSprings() {
+		lineRenderer.begin();
+
+		for (const auto& spring : springs) {
+			lineRenderer.line(points[spring.i].position, points[spring.j].position, Vec3(1,1,1));
+		}
+
+		lineRenderer.end(camera);
+	}
+
 	void inputControl(float delta) {
 		if (handler.getMouseButtonState(GLFW_MOUSE_BUTTON_2) && !isClicked) {
 			prev = now = handler.getMousePos();
@@ -339,6 +369,10 @@ public:
 		else if (handler.getKeyState(GLFW_KEY_LEFT_SHIFT)) {
 			camera.translate(0, -cameraSpeed * delta, 0);
 		}
+
+		if (handler.getKeyState(GLFW_KEY_R)) {
+			reloadModel();
+		}
 	}
 
 	void drawSettingPanel(float delta) {
@@ -347,7 +381,16 @@ public:
 		ImGui::Checkbox("Vsync",&vsync);
 		ImGui::Checkbox("Wireframe",&wireframe);
 		ImGui::Text("FPS: %.2f   frame time: %.2fms",1.0f / delta,delta * 1000.0f);
+
+		ImGui::NewLine();
+		ImGui::Separator();
+		ImGui::SliderFloat("Gravity", &gravity, -30, 0);
+		ImGui::SliderFloat("Pressure",&pressure,0,100);
+		ImGui::SliderFloat("Stiffness", &stiffness, 0, 100);
+		ImGui::SliderFloat("Damper", &damper, 0, 100);
 		ImGui::End();
+
+
 
 		//Plane Settings
 		ImGui::Begin("Plane");
@@ -380,6 +423,145 @@ public:
 		ImGui::End();
 	}
 
+	void reloadModel() {
+		vertices.clear();
+		points.clear();
+		springs.clear();
+
+		//Soft body object mesh
+		float startPoint = -(distance * (discCount - 1)) / 2.0f;
+		for (int i = 0; i < discCount; i++) {
+			for (int j = 0; j < segment; j++) {
+				float radian = 2.0f * PI * j / (float)segment;
+				Vec3 normal = { cosf(radian) ,sinf(radian),0 };
+				Vec3 position = { pos.x + normal.x * radius, pos.y + normal.y * radius, pos.z + startPoint + distance * i };
+
+				vertices.push_back({ position , normal });
+
+				Point point;
+				point.position = position;
+				point.velocity = Vec3(0, 0, 0);
+				point.force = Vec3(0, 0, 0);
+				point.mass = 1;
+
+				points.push_back(point);
+			}
+		}
+
+		//Springs that hold togather object 
+		for (int i = 0; i < discCount; i++) {
+			for (int j = 0; j < segment; j++) {
+				Spring spring;
+
+				//1
+				spring.i = i * segment + j;
+				spring.j = i * segment + (j + 1) % segment;
+				spring.length = (points[spring.i].position - points[spring.j].position).length();
+				springs.push_back(spring);
+
+				////2
+				//spring.i = i * segment + j;
+				//spring.j = i * segment + (j + segment / 2) % segment;
+				//spring.length = (points[spring.i].position - points[spring.j].position).length();
+				//springs.push_back(spring);
+				//
+				////3
+				//spring.i = i * segment + j;
+				//spring.j = i * segment + (j + segment / 3) % segment;
+				//spring.length = (points[spring.i].position - points[spring.j].position).length();
+				//springs.push_back(spring);
+				//
+				////4
+				//spring.i = i * segment + j;
+				//spring.j = i * segment + (j + segment / 3 * 2) % segment;
+				//spring.length = (points[spring.i].position - points[spring.j].position).length();
+				//springs.push_back(spring);
+			}
+		}
+	}
+
+	void calculateAndApplyForces(float delta) {
+		//Gravity force
+		for (auto& point : points) {
+			point.force = Vec3(0, 0, 0);
+			point.force.y += point.mass * gravity;
+		}
+
+		//Spring Linear Force
+		for (auto& spring : springs) {
+			float distance = (points[spring.i].position - points[spring.j].position).length();
+		
+			if (distance != 0.0f) {
+				Vec3 p1 = points[spring.i].position;
+				Vec3 p2 = points[spring.j].position;
+		
+				Vec3 v1 = points[spring.i].velocity;
+				Vec3 v2 = points[spring.j].velocity;
+		
+				Vec3 vDiff = v1 - v2; //Velocity diffrence
+		
+				//float f = (distance - spring.length) * stiffness +
+				//	(vDiff.x * (p1.x - p2.x) + vDiff.y * (p1.y - p2.y) + //vDiff.z * (p1.z - p2.z)) * damper / distance;
+				//
+				//Vec3 force = ((p1 - p2) * (1.0f / distance)) * f;
+
+				Vec3 force = (distance - spring.length) * stiffness + (vDiff * Math::normalize(p1 - p2)) * damper;
+		
+				points[spring.i].force = points[spring.i].force - force;
+				points[spring.j].force = points[spring.j].force + force;
+		
+				spring.normal = (p1 - p2) * (1.0f / distance);
+				//spring.normal.y *= -1.0f;
+			}
+		}
+
+		//Pressure Force
+		for (int i = 0; i < discCount; i++) {
+			Vec3 center = { 0,0,0 };
+			for (int j = 0; j < segment; j++) {
+				center = center + points[i * segment + j].position;
+			}
+			center = center * (1.0f / segment);
+
+
+			float volume = 0;
+			for (int j = 0; j < segment; j++) {
+				Vec3 c1 = points[i * segment + j].position - center;
+				Vec3 c2 = points[i * segment + (j + 1) % segment].position - center;
+
+				float angle = Math::dotProduct(Math::normalize(c1), Math::normalize(c2));
+				angle = acosf(angle);
+
+				volume += 0.5f * c1.length() * c2.length() * sinf(angle);
+			}
+
+			if (volume == 0.0f)
+				continue;
+
+			for (int j = 0; j < segment; j++) {
+				Vec3 forceDirection = points[i * segment + j].position - center;
+				float distance = forceDirection.length();
+
+				points[i * segment + j].force = points[i * segment + j].force + Math::normalize(forceDirection) * (1.0f / distance) * pressure * (1.0f / volume);
+			}
+		}
+
+		//Integrating Newton's Equations
+		for (int i = 0; i < points.size(); i++) {
+			points[i].velocity = points[i].velocity + (points[i].force * 0.95f * (1.0f / points[i].mass)) * delta;
+
+			points[i].position = points[i].position + points[i].velocity * delta;
+
+			if (points[i].position.y <= 0) {
+				points[i].position.y *= -1.0f;
+				points[i].velocity.y *=  -0.8f;
+			}
+
+			vertices[i].position = points[i].position;
+		}
+
+	}
+
 	void generateVertexTable() {
 		vertexTable.clear();
 
@@ -410,12 +592,12 @@ public:
 				//APP_LOG_TRACE("d1 x:{1} y:{2} z:{3}", i, d1.x, d1.y, d1.z);
 				//APP_LOG_TRACE("d2 x:{1} y:{2} z:{3}", i, d2.x, d2.y, d2.z);
 
-				normal = normal - Math::crossProduct(Math::normalize(d1), Math::normalize(d2));
+				normal = normal + Math::crossProduct(Math::normalize(d1), Math::normalize(d2));
 			}
 
 			//APP_LOG_TRACE("N{0} x:{1} y:{2} z:{3}", i, normal.x, normal.y, normal.z);
 
-			vertices[i].normal = Vec3(Math::normalize(normal));
+			vertices[i].normal = Math::normalize(normal) * -1.0f;
 		}
 	}
 

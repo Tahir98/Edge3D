@@ -35,6 +35,7 @@
 #include "Utility/PerspectiveCamera.h"
 #include "Utility/ShapeRenderer2D.h"
 #include "Utility/SpriteBatch.h"
+#include "Utility/LineRenderer3D.h"
 #include "Utility/Utility.h"
 
 //#include "Model/Capsule.h"

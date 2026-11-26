@@ -31,7 +31,7 @@ private:
 	Edge3D::PerspectiveCamera camera;
 	bool isClicked = false;
 	Vec2 now, prev;
-	float sensivity = 0.025f;
+	float sensivity = 0.05f;
 	float cameraSpeed = 50;
 
 	Edge3D::VertexBuffer* vb = nullptr;
@@ -72,9 +72,9 @@ public:
 		fb = new Edge3D::FrameBuffer(960,540);
 
 		PerlinNoiseLayer layer;
-		layer.height = 20;
-		layer.offset = { 250.323,250.224 };
-		layer.scale = 4;
+		layer.height = 256;
+		layer.offset = { 250.323f,250.224f };
+		layer.scale = 2;
 		layer.smoothness = 2;
 
 		layers.push_back(layer);
@@ -400,7 +400,7 @@ public:
 
 	void drawSettingsMenu(float delta) {
 		ImGui::Begin("Settings");
-		ImGui::Checkbox("wireframe",&wf);
+		ImGui::Checkbox("Wireframe",&wf);
 		ImGui::Checkbox("Vsync", &vsync);
 		ImGui::Text("Fps: %.2f, frametime: %.2fms",1.0f / delta, delta * 1000.0f);
 
@@ -424,9 +424,9 @@ public:
 		ImGui::NewLine();
 		ImGui::Separator();
 		ImGui::Text("Terrain color properties");
-		ImGui::ColorEdit3("Terrain Color", (float*)&terrainColor);
-		ImGui::ColorEdit3("Rock Color", (float*)&rockColor);
-		ImGui::ColorEdit3("Snow Color", (float*)&snowColor);
+		ImGui::ColorEdit3("Color1", (float*)&terrainColor);
+		ImGui::ColorEdit3("Color2", (float*)&rockColor);
+		ImGui::ColorEdit3("Color3", (float*)&snowColor);
 
 		ImGui::NewLine();
 		ImGui::Separator();
